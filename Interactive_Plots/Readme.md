@@ -1,4 +1,4 @@
-We developed two interactive HTML files to visualize the control effort of the proposed ROP-PBC methodology with and without additional damping injection. These tools allow users to explore the influence of the controller parameters on the control input, particularly its saturation bounds, nonlinear transition characteristics, and compliance with the prescribed region of operation (ROP).
+We developed two interactive HTML files to visualize the control effort of the proposed ROP-PBC methodology with and without additional damping injection. These tools allow users to explore the influence of the control parameters on the input signals, particularly its saturation bounds, nonlinear transition characteristics, and compliance with the prescribed region of operation (ROP).
 
 - **`u_function_plot.html`:** Illustrates the control input obtained exclusively via energy shaping. Users can explore how the selection of controller parameters influences the shape of the control law, including asymmetric saturation bounds and the smoothness of the nonlinear transitions.
 
