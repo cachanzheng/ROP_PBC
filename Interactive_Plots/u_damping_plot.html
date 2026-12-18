@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Control input with damping term</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<style>
+  :root { --bg:#fafaf8; --fg:#1f1f1f; --muted:#6b6b6b; --line:#d9d9d4; --u:#2563eb; --uc:#64748b; --env:#dbe7fb; --d:#c026d3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#18181a; --fg:#ececec; --muted:#9a9a9a; --line:#333336; --u:#60a5fa; --uc:#94a3b8; --env:#1e2a40; --d:#e879f9; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  .wrap { max-width:1150px; margin:0 auto; padding:20px; }
+  .intro { font-size:1rem; margin:0 0 10px; }
+  .eqs { overflow-x:auto; margin-bottom:16px; border:1px solid var(--line); border-radius:10px; padding:4px 14px; }
+  .eqs .katex-display { margin:.7em 0; }
+  .layout { display:grid; grid-template-columns: 300px 1fr; gap:20px; }
+  @media (max-width: 800px) { .layout { grid-template-columns: 1fr; } }
+  .panel { border:1px solid var(--line); border-radius:10px; padding:14px; align-self:start; }
+  .group { font-size:.78rem; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:14px 0 8px; }
+  .group:first-child { margin-top:0; }
+  .param { margin-bottom:12px; }
+  .param label { display:flex; justify-content:space-between; align-items:center; font-size:.9rem; margin-bottom:3px; }
+  .param input[type=number] { width:80px; padding:2px 4px; font:inherit; font-size:.85rem; background:transparent; color:var(--fg); border:1px solid var(--line); border-radius:4px; text-align:right; }
+  .param input[type=range] { width:100%; }
+  .sep { border-top:1px solid var(--line); margin:14px 0 10px; }
+  .checks label { display:flex; align-items:center; gap:6px; font-size:.86rem; margin:6px 0; }
+  .sw { width:18px; height:3px; flex:none; display:inline-block; border-radius:2px; }
+  .sw.dash { background:repeating-linear-gradient(90deg, var(--uc) 0 5px, transparent 5px 8px) !important; }
+  .sw.box { height:10px; }
+  button { font:inherit; font-size:.85rem; padding:5px 10px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--fg); cursor:pointer; }
+  button:hover { border-color:var(--muted); }
+  .pbox { position:relative; border:1px solid var(--line); border-radius:10px; height:420px; }
+  .pbox + .pbox { margin-top:14px; }
+  .pbox.short { height:320px; }
+  canvas { width:100%; height:100%; display:block; }
+  .ov { position:absolute; inset:0; pointer-events:none; }
+  .ov .lab { position:absolute; transform:translate(-50%, -50%); font-size:1.05rem; }
+  .ov .mk { position:absolute; transform:translateX(-50%); font-size:.85rem; color:var(--muted); background:var(--bg); padding:0 2px; }
+  .ro { position:absolute; top:40px; right:12px; font-size:.85rem; color:var(--muted); text-align:right; line-height:1.5; pointer-events:none; background:var(--bg); padding:2px 4px; border-radius:4px; }
+  .ro:empty { display:none; }
+  .derived { font-size:.86rem; color:var(--muted); margin-top:10px; line-height:1.8; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="intro" id="intro"></p>
+  <div class="eqs" id="eqs"></div>
+
+  <div class="layout">
+    <div class="panel">
+      <div id="params"></div>
+      <div class="sep"></div>
+      <div class="checks" id="checks"></div>
+      <div class="derived" id="derived"></div>
+      <div style="margin-top:12px; display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="reset">Reset</button>
+        <button id="pngU">Save control input PNG</button>
+        <button id="pngD">Save damping term PNG</button>
+      </div>
+    </div>
+    <div>
+      <div class="pbox" id="boxU"><canvas id="cvU"></canvas><div class="ov" id="ovU"></div><div class="ro" id="roU"></div></div>
+      <div class="pbox short" id="boxD"><canvas id="cvD"></canvas><div class="ov" id="ovD"></div><div class="ro" id="roD"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const R = String.raw;
+const tex = (s, display = false) =>
+  window.katex ? katex.renderToString(s, { throwOnError: false, displayMode: display }) : `<code>${s}</code>`;
+
+// ---------- header ----------
+document.getElementById('intro').innerHTML =
+  `The following plots illustrate the effect of adding bounded damping injection into the proposed ROP energy-shaping controller. The added damping term is ${tex(R`\eta_1\tanh(\eta_2\,y)`)}, while ${tex(R`u_{\text{es}}`)} is the control input without damping.`;
+document.getElementById('eqs').innerHTML = [
+  R`u = u_{\text{es}} + \eta_1 \tanh\!\Big(\eta_2\,y\Big)`,
+  R`u_{\text{es}}(\tilde\gamma) = -\frac{d\Phi}{d\tilde\gamma} - \kappa = -\Big[A\tanh\big(\beta(\tilde\gamma-\alpha)\big) + \delta + \mu\Big(\sqrt{(\tilde\gamma+a_-)^2+\epsilon} - \sqrt{(\tilde\gamma-a_+)^2+\epsilon} - \Delta\Big)\Big] - \kappa`,
+  R`\delta = A\tanh(\beta\alpha), \qquad \Delta = \sqrt{a_-^2+\epsilon} - \sqrt{a_+^2+\epsilon}`,
+].map(s => tex(s, true)).join('');
+
+// ---------- parameters ----------
+const defs = [
+  { group:R`u_{\text{es}}` },
+  { id:'A',     tex:R`A`,        min:-15,  max:50,  step:0.01,   val:1 },
+  { id:'beta',  tex:R`\beta`,    min:0,   max:100, step:0.01,   val:2 },
+  { id:'alpha', tex:R`\alpha`,   min:-5,  max:5,  step:0.01,   val:0.5 },
+  { id:'kappa', tex:R`\kappa`,   min:-5,  max:5,  step:0.01,   val:0 },
+  { id:'mu',    tex:R`\mu`,      min:0,  max:50,  step:0.01,   val:0.5 },
+  { id:'am',    tex:R`a_-`,      min:0,   max:10,  step:0.01,   val:1 },
+  { id:'ap',    tex:R`a_+`,      min:0,   max:10,  step:0.01,   val:1 },
+  { id:'eps',   tex:R`\epsilon`, min:0,   max:5,  step:0.0001, val:0.01 },
+  { group:'Damping term' },
+  { id:'l1',    tex:R`\eta_1`,   min:0,  max:15,  step:0.01,   val:1 },
+  { id:'l2',    tex:R`\eta_2`,   min:0,   max:100, step:0.01,   val:2 },
+  { id:'gd',    tex:R`y`, min:-5, max:5, step:0.01, val:0.5 },
+  { group:'Plot ranges' },
+  { id:'gmin',  tex:R`\tilde\gamma_{\min}`,       min:-20, max:0,  step:0.1, val:-3 },
+  { id:'gmax',  tex:R`\tilde\gamma_{\max}`,       min:0,   max:20, step:0.1, val:3 },
+  { id:'gdmax', tex:R`|y|_{\max}`, min:0, max:20, step:0.1, val:3 },
+  { id:'ymin',  tex:R`u_{\min}\ \text{(manual)}`, min:-50, max:0,  step:0.1, val:-4 },
+  { id:'ymax',  tex:R`u_{\max}\ \text{(manual)}`, min:0,   max:50, step:0.1, val:4 },
+];
+const P = {};
+const paramBox = document.getElementById('params');
+for (const d of defs) {
+  if (d.group) {
+    const g = document.createElement('div'); g.className = 'group';
+    g.innerHTML = d.group.startsWith('u_') ? tex(d.group) : d.group;
+    paramBox.appendChild(g); continue;
+  }
+  P[d.id] = d.val;
+  const div = document.createElement('div');
+  div.className = 'param';
+  div.innerHTML = `<label><span>${tex(d.tex)}</span><input type="number" step="${d.step}" value="${d.val}"></label>
+                   <input type="range" min="${d.min}" max="${d.max}" step="${d.step}" value="${d.val}">`;
+  const num = div.querySelector('input[type=number]');
+  const rng = div.querySelector('input[type=range]');
+  rng.addEventListener('input', () => { num.value = rng.value; P[d.id] = parseFloat(rng.value); drawAll(); });
+  num.addEventListener('input', () => {
+    const v = parseFloat(num.value);
+    if (!isFinite(v)) return;
+    P[d.id] = v;
+    if (v < parseFloat(rng.min)) rng.min = v;
+    if (v > parseFloat(rng.max)) rng.max = v;
+    rng.value = v;
+    drawAll();
+  });
+  d.num = num; d.rng = rng;
+  paramBox.appendChild(div);
+}
+
+const checkDefs = [
+  { id:'showU',   on:true,  sw:'background:var(--u)',          html: tex(R`u = u_{\text{es}} + \eta_1\tanh(\eta_2y)`) },
+  { id:'showUc',  on:true,  sw:'', cls:'dash',                  html: tex(R`u_{\text{es}}`) },
+  { id:'showEnv', on:true,  sw:'background:var(--env)', cls:'box', html: `Reachable range ${tex(R`u_{\text{es}} \pm |\eta_1|`)}` },
+  { id:'autoY',   on:true,  sw:null, html: 'Auto-scale y axis of control input plot' },
+];
+const C = {};
+const checkBox = document.getElementById('checks');
+for (const d of checkDefs) {
+  const lab = document.createElement('label');
+  lab.innerHTML = `<input type="checkbox" ${d.on ? 'checked' : ''}>` +
+    (d.sw !== null ? `<span class="sw ${d.cls || ''}" style="${d.sw}"></span>` : '') + `<span>${d.html}</span>`;
+  C[d.id] = lab.querySelector('input');
+  C[d.id].addEventListener('change', drawAll);
+  checkBox.appendChild(lab);
+}
+
+document.getElementById('reset').addEventListener('click', () => {
+  for (const d of defs) { if (d.group) continue; P[d.id] = d.val; d.num.value = d.val; d.rng.min = d.min; d.rng.max = d.max; d.rng.value = d.val; }
+  drawAll();
+});
+
+// ---------- maths ----------
+function uCurrent(g) {
+  const { A, beta, alpha, mu, am, ap, eps, kappa } = P;
+  const delta = A * Math.tanh(beta * alpha);
+  const Delta = Math.sqrt(am*am + eps) - Math.sqrt(ap*ap + eps);
+  const dPhi = A * Math.tanh(beta * (g - alpha)) + delta + mu * (Math.sqrt((g + am)**2 + eps) - Math.sqrt((g - ap)**2 + eps) - Delta);
+  return -dPhi - kappa;
+}
+const damp = gd => P.l1 * Math.tanh(P.l2 * gd);
+const uTotal = g => uCurrent(g) + damp(P.gd);
+
+// ---------- formatting ----------
+function niceStep(range, target) {
+  const raw = range / target;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const f = raw / p;
+  return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
+}
+function fmt(v) {
+  if (!isFinite(v)) return String(v);
+  if (v === 0) return '0';
+  const a = Math.abs(v);
+  if (a >= 1e4 || a < 1e-3) return v.toExponential(2);
+  return parseFloat(v.toPrecision(4)).toString();
+}
+function fmtTex(v) {
+  const s = fmt(v);
+  const m = s.match(/^(-?[\d.]+)e([+-]\d+)$/);
+  return m ? `${m[1]}\\times 10^{${parseInt(m[2])}}` : s;
+}
+const col = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+// ---------- generic plot ----------
+let hover = { key: null, px: null };
+
+function makePlot(key, title, xlabTex, xlabPlain, ylabTex, ylabPlain, markers) {
+  const ov = document.getElementById('ov' + key);
+  const xl = document.createElement('div'); xl.className = 'lab'; xl.innerHTML = tex(xlabTex);
+  const yl = document.createElement('div'); yl.className = 'lab'; yl.innerHTML = tex(ylabTex);
+  ov.append(xl, yl);
+  const mks = markers.map(m => { const e = document.createElement('div'); e.className = 'mk'; e.innerHTML = tex(m.tex); ov.appendChild(e); return e; });
+  return { key, title, xlabPlain, ylabPlain, markers, cv: document.getElementById('cv' + key),
+           ro: document.getElementById('ro' + key), xl, yl, mks };
+}
+
+const plotU = makePlot('U', 'Control Input', R`\tilde\gamma`, 'γ̃', R`u`, 'u',
+  [{ tex:R`\alpha`, plain:'α', x:() => P.alpha }, { tex:R`-a_-`, plain:'−a₋', x:() => -P.am }, { tex:R`a_+`, plain:'a₊', x:() => P.ap }]);
+plotU.xrange = () => { let a = P.gmin, b = P.gmax; if (b <= a) b = a + 1; return [a, b]; };
+plotU.curves = xs => {
+  const uc = xs.map(uCurrent), d = damp(P.gd), out = [];
+  if (C.showEnv.checked) out.push({ band: [uc.map(v => v - Math.abs(P.l1)), uc.map(v => v + Math.abs(P.l1))], color: col('--env') });
+  if (C.showUc.checked) out.push({ ys: uc, color: col('--uc'), w: 1.8, dash: [6, 4] });
+  if (C.showU.checked)  out.push({ ys: uc.map(v => v + d), color: col('--u'), w: 2.5, main: true });
+  return out;
+};
+plotU.manualY = () => C.autoY.checked ? null : [P.ymin, P.ymax];
+plotU.dot = g => C.showU.checked ? uTotal(g) : null;
+plotU.dotColor = () => col('--u');
+plotU.readout = g => {
+  const uc = uCurrent(g), d = damp(P.gd);
+  return [R`\tilde\gamma = ${fmtTex(g)}`, R`u_{\text{es}} = ${fmtTex(uc)}`,
+          R`\eta_1\tanh(\eta_2y) = ${fmtTex(d)}`, R`u = ${fmtTex(uc + d)}`];
+};
+
+const plotD = makePlot('D', 'Damping term', R`y`, 'dγ̃/dt', R`\eta_1\tanh(\eta_2y)`, 'ℓ₁ tanh(ℓ₂ dγ̃/dt)',
+  [{ tex:R`y`, plain:'dγ̃/dt', x:() => P.gd }]);
+plotD.xrange = () => { const m = Math.max(Math.abs(P.gdmax), 0.1); return [-m, m]; };
+plotD.curves = xs => {
+  const out = [];
+  out.push({ hline: P.l1, color: col('--muted'), dash: [2, 4] }, { hline: -P.l1, color: col('--muted'), dash: [2, 4] });
+  out.push({ ys: xs.map(damp), color: col('--d'), w: 2.5, main: true });
+  return out;
+};
+plotD.manualY = () => null;
+plotD.dot = gd => damp(gd);
+plotD.dotColor = () => col('--d');
+plotD.fixedDot = () => [P.gd, damp(P.gd)];
+plotD.readout = gd => [R`y = ${fmtTex(gd)}`, R`\eta_1\tanh(\eta_2y) = ${fmtTex(damp(gd))}`];
+
+function render(pl, exporting = false) {
+  const cv = pl.cv, c = cv.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = col('--bg'); c.fillRect(0, 0, W, H);
+
+  const [x0, x1] = pl.xrange();
+  const N = 1200, xs = [];
+  for (let i = 0; i <= N; i++) xs.push(x0 + (x1 - x0) * i / N);
+  const curves = pl.curves(xs);
+
+  let ymin, ymax;
+  const man = pl.manualY();
+  if (man) { [ymin, ymax] = man; if (ymax <= ymin) ymax = ymin + 1; }
+  else {
+    ymin = Infinity; ymax = -Infinity;
+    const take = v => { if (isFinite(v)) { ymin = Math.min(ymin, v); ymax = Math.max(ymax, v); } };
+    for (const cu of curves) {
+      if (cu.ys) cu.ys.forEach(take);
+      if (cu.band) { cu.band[0].forEach(take); cu.band[1].forEach(take); }
+      if (cu.hline !== undefined) take(cu.hline);
+    }
+    if (!isFinite(ymin)) { ymin = -1; ymax = 1; }
+    ymin = Math.min(ymin, 0); ymax = Math.max(ymax, 0);
+    const pad = (ymax - ymin) * 0.08 || 1; ymin -= pad; ymax += pad;
+  }
+
+  const m = { l:80, r:20, t:46, b:50 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const X = g => m.l + (g - x0) / (x1 - x0) * pw;
+  const Y = v => m.t + (ymax - v) / (ymax - ymin) * ph;
+
+  c.fillStyle = col('--fg'); c.font = '600 15px system-ui, sans-serif';
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  c.fillText(pl.title, m.l + pw / 2, 14);
+
+  c.font = '12px system-ui, sans-serif'; c.lineWidth = 1;
+  const xs_ = niceStep(x1 - x0, 8), ys_ = niceStep(ymax - ymin, 6);
+  c.strokeStyle = col('--line'); c.fillStyle = col('--muted');
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  for (let g = Math.ceil(x0 / xs_) * xs_; g <= x1 + 1e-9; g += xs_) {
+    const x = X(g); c.beginPath(); c.moveTo(x, m.t); c.lineTo(x, m.t + ph); c.stroke();
+    c.fillText(fmt(+g.toFixed(10)), x, m.t + ph + 6);
+  }
+  c.textAlign = 'right'; c.textBaseline = 'middle';
+  for (let v = Math.ceil(ymin / ys_) * ys_; v <= ymax + 1e-9; v += ys_) {
+    const y = Y(v); c.beginPath(); c.moveTo(m.l, y); c.lineTo(m.l + pw, y); c.stroke();
+    c.fillText(fmt(+v.toFixed(10)), m.l - 6, y);
+  }
+  c.strokeStyle = col('--muted');
+  if (ymin < 0 && ymax > 0) { c.beginPath(); c.moveTo(m.l, Y(0)); c.lineTo(m.l + pw, Y(0)); c.stroke(); }
+  if (x0 < 0 && x1 > 0) { c.beginPath(); c.moveTo(X(0), m.t); c.lineTo(X(0), m.t + ph); c.stroke(); }
+
+  pl.xl.style.left = (m.l + pw / 2) + 'px'; pl.xl.style.top = (H - 14) + 'px';
+  pl.yl.style.left = '34px';                pl.yl.style.top = (m.t + ph / 2) + 'px';
+  pl.yl.style.transform = 'translate(-50%, -50%) rotate(-90deg)';
+  if (exporting) {
+    c.fillStyle = col('--fg'); c.font = 'italic 16px "Times New Roman", serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(pl.xlabPlain, m.l + pw / 2, H - 14);
+    c.save(); c.translate(34, m.t + ph / 2); c.rotate(-Math.PI / 2); c.fillText(pl.ylabPlain, 0, 0); c.restore();
+  }
+
+  c.save(); c.beginPath(); c.rect(m.l, m.t, pw, ph); c.clip();
+
+  // bands first
+  for (const cu of curves) if (cu.band) {
+    c.fillStyle = cu.color; c.beginPath();
+    xs.forEach((x, i) => { const px = X(x), py = Y(cu.band[1][i]); i ? c.lineTo(px, py) : c.moveTo(px, py); });
+    for (let i = xs.length - 1; i >= 0; i--) c.lineTo(X(xs[i]), Y(cu.band[0][i]));
+    c.closePath(); c.fill();
+  }
+
+  // markers
+  c.setLineDash([2, 4]); c.strokeStyle = col('--muted'); c.lineWidth = 1;
+  pl.markers.forEach((mk, i) => {
+    const g = mk.x(), inside = g >= x0 && g <= x1;
+    pl.mks[i].style.display = inside ? '' : 'none';
+    if (!inside) return;
+    c.beginPath(); c.moveTo(X(g), m.t); c.lineTo(X(g), m.t + ph); c.stroke();
+    pl.mks[i].style.left = X(g) + 'px'; pl.mks[i].style.top = (m.t + 2) + 'px';
+    if (exporting) {
+      c.save(); c.setLineDash([]); c.fillStyle = col('--muted'); c.font = 'italic 13px "Times New Roman", serif';
+      c.textAlign = 'center'; c.textBaseline = 'top'; c.fillText(mk.plain, X(g), m.t + 2); c.restore();
+    }
+  });
+  c.setLineDash([]);
+
+  for (const cu of curves) {
+    if (cu.hline !== undefined) {
+      c.strokeStyle = cu.color; c.lineWidth = 1; c.setLineDash(cu.dash || []);
+      c.beginPath(); c.moveTo(m.l, Y(cu.hline)); c.lineTo(m.l + pw, Y(cu.hline)); c.stroke();
+    } else if (cu.ys) {
+      c.strokeStyle = cu.color; c.lineWidth = cu.w; c.setLineDash(cu.dash || []);
+      c.beginPath();
+      cu.ys.forEach((v, i) => { const x = X(xs[i]), y = Y(v); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+      c.stroke();
+    }
+  }
+  c.setLineDash([]);
+
+  if (pl.fixedDot) {
+    const [fx, fy] = pl.fixedDot();
+    if (fx >= x0 && fx <= x1) { c.fillStyle = pl.dotColor(); c.beginPath(); c.arc(X(fx), Y(fy), 5, 0, 2 * Math.PI); c.fill(); }
+  }
+
+  if (!exporting && hover.key === pl.key && hover.px !== null && hover.px >= m.l && hover.px <= m.l + pw) {
+    const g = x0 + (hover.px - m.l) / pw * (x1 - x0);
+    c.strokeStyle = col('--muted'); c.lineWidth = 1;
+    c.beginPath(); c.moveTo(hover.px, m.t); c.lineTo(hover.px, m.t + ph); c.stroke();
+    const v = pl.dot(g);
+    if (v !== null) { c.fillStyle = pl.dotColor(); c.beginPath(); c.arc(X(g), Y(v), 4, 0, 2 * Math.PI); c.fill(); }
+    pl.ro.innerHTML = pl.readout(g).map(s => tex(s)).join('<br>');
+  } else pl.ro.innerHTML = '';
+  c.restore();
+}
+
+function drawAll() {
+  render(plotU);
+  render(plotD);
+  const d = damp(P.gd);
+  const { A, beta, alpha, mu, am, ap, eps, kappa } = P;
+  const delta = A * Math.tanh(beta * alpha);
+  const Delta = Math.sqrt(am*am + eps) - Math.sqrt(ap*ap + eps);
+  const Sp = A * (1 + Math.tanh(beta * alpha)) + mu * (am + ap - Delta);
+  const Sm = A * (1 - Math.tanh(beta * alpha)) + mu * (am + ap + Delta);
+  document.getElementById('derived').innerHTML = [
+    R`\eta_1\tanh(\eta_2y) = ${fmtTex(d)}`,
+    R`u(0) = ${fmtTex(uTotal(0))}`,
+    R`u(+\infty) \to ${fmtTex(-Sp - kappa + d)}`,
+    R`u(-\infty) \to ${fmtTex(Sm - kappa + d)}`,
+    R`\text{damping bound: } \pm${fmtTex(Math.abs(P.l1))}`,
+  ].map(s => tex(s)).join('<br>');
+}
+
+for (const pl of [plotU, plotD]) {
+  pl.cv.addEventListener('mousemove', e => { const r = pl.cv.getBoundingClientRect(); hover = { key: pl.key, px: e.clientX - r.left }; drawAll(); });
+  pl.cv.addEventListener('mouseleave', () => { hover = { key: null, px: null }; drawAll(); });
+}
+function savePng(pl, name) {
+  render(pl, true);
+  const a = document.createElement('a'); a.download = name; a.href = pl.cv.toDataURL('image/png'); a.click();
+  drawAll();
+}
+document.getElementById('pngU').addEventListener('click', () => savePng(plotU, 'control_input_with_damping.png'));
+document.getElementById('pngD').addEventListener('click', () => savePng(plotD, 'damping_term.png'));
+window.addEventListener('resize', drawAll);
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawAll);
+drawAll();
+</script>
+</body>
+</html>
